@@ -16,41 +16,33 @@
 ![LLM explains only](docs/images/badges/llm-explains-only.svg)
 ## Executive summary
 
-**The problem.** A company that sells to the public receives a steady stream of customer feedback: reviews, emails, support messages. Nobody can read all of it quickly, yet it matters which messages come from customers who are genuinely unhappy. An unhappy customer who gets a cheerful automatic reply is likely to leave, ask for a refund or complain in public. A team that instead sends every message to a person drowns in reading and answers the easy cases late.
+**The problem.** Companies receive more customer feedback than anyone can read, and it matters which messages come from customers who are genuinely unhappy. An angry customer who gets a cheerful automatic reply may leave, demand a refund or complain in public, while sending everything to a person wastes the team's time. This project spends human attention where it changes the outcome: clearly happy messages are answered automatically, everything else goes to a person, and the worst cases go first. Missing an unhappy customer costs more than a wasted review, so the system is built to avoid that mistake first.
 
-**Why it is worth solving.** The aim is to spend human attention where it changes the outcome. Clearly happy messages can be acknowledged automatically, and everything else needs a person, with the most worrying cases at the front of the queue. Missing an unhappy customer costs far more than a wasted review, so the system is built to avoid that mistake first and to be honest about when it is unsure.
-
-**What this project is.** A web service that reads one piece of customer feedback and returns three things: how unhappy the customer is (**low**, **medium** or **high**), what should happen next (reply automatically, send to a person, or escalate), and a short plain-English reason. It runs on **AWS** and is deployed without stored credentials by **GitHub Actions**.
-
-**The data.** The public Women's E-Commerce Clothing Reviews dataset: 23,486 reviews from an online clothing retailer, of which 22,641 have written text. Each row has the review title and text, a 1 to 5 star rating, the customer's age, a yes/no recommendation flag, a count of positive-feedback votes, and the product's division, department and class (Tops, Dresses, Bottoms, Intimate, Jackets). The reviews are mostly English, short (a median of 59 words) and positive, so the unhappy cases are a minority: about 77% fall in the low tier, 12.5% in medium and 10.5% in high. Only the review text feeds the model. The recommendation flag nearly encodes the rating and age is demographic-adjacent, so both are left out. The star rating gives the label (1 to 2 stars high, 3 medium, 4 to 5 low). A further 1,501 LLM-written sarcastic and negated reviews are used for extra training data and a held-out stress test, and are never mixed into the real validation or test splits.
+**What it is.** A web service on **AWS** that reads one piece of feedback and returns how unhappy the customer is (**low**, **medium** or **high**), what should happen next (reply automatically, send to a person, or escalate) and a short plain-English reason.
 
 **How it works.**
 
-1. A **DistilBERT** language model, **fine-tuned** with **PyTorch** on about 22,600 real clothing reviews, estimates the probability of each tier.
-2. A small **decision layer** corrects those probabilities so that "80%" really means about 80%, then applies two **thresholds** tuned on separate validation data. The tuning limits how many unhappy customers can slip through to an automatic reply.
-3. Fixed **review rules** force a person to look whenever the model is unsure or the text is unusual (very short, heavily misspelled, not English).
-4. A language model on **Amazon Bedrock** (**Nova Lite**) writes the explanation. It can describe the decision but never change it: the action and the review flag are always taken from steps 2 and 3, and if the language model fails, a local fallback explains instead.
+1. A **DistilBERT** model, **fine-tuned** with **PyTorch** on about 22,600 public clothing reviews, estimates the probability of each tier. Only the review text is used, and the star rating provides the label (1 to 2 stars high, 3 medium, 4 to 5 low). About 77% of the reviews are low.
+2. A **decision layer** calibrates those probabilities and applies two **thresholds** tuned on separate validation data, which limits how many unhappy customers slip through.
+3. Fixed **review rules** send a case to a person whenever the model is unsure or the text is unusual (very short, misspelled, not English).
+4. A language model on **Amazon Bedrock** (**Nova Lite**) writes the explanation. It can never change the decision, and a local fallback explains if it fails.
 
-**Results** (on a held-out test set of 3,397 reviews that was never used for training or tuning)
+**Results** (3,397 held-out test reviews, never used for training or tuning)
 
-- **Finds unhappy customers:** 68% of truly unhappy reviews are recognised as high (**recall** 0.68, **precision** 0.64), and **macro-F1** is 0.69 (95% interval 0.67 to 0.71). A classical **TF-IDF** + **Logistic Regression** model scores 0.59 and an **LSTM** 0.55.
-- **Almost none go unseen:** 346 of the 355 truly unhappy reviews reach a person, 240 escalated as high and 106 sent to review. Nine are answered automatically.
-- **Saves reading without losing the cases that matter:** 71.1% of feedback is answered automatically and 97.1% of those replies go to genuinely happy customers. 28.9% reaches a person.
-- **Hard input:** with the review rules, every typo-ridden, ALL CAPS, mixed-sentiment and foreign-language complaint in the probe set reaches a person. Sarcasm is improved but not solved: on a held-out synthetic set the share handled correctly rose from 37% to 70%, and 30% of sarcastic complaints are still answered automatically.
-- **Explanations:** after the prompt was tightened, 0% of summaries merely repeat the review. A **Claude** judge prefers the model's explanation over a templated one 85% to 9%, which is a proxy and not human evidence.
-- **Speed and quality gates:** one **Fargate** task handles about 10 requests per second on the model path (p95 908 ms), and a full request with the explanation takes about 1.4 s at the median. 97 automated tests run on every push, and the pipeline has deployed the stack end to end once.
+- **Finds unhappy customers:** recall 0.68 and precision 0.64 on the high tier, **macro-F1** 0.69 (95% interval 0.67 to 0.71). A **TF-IDF** + **Logistic Regression** baseline scores 0.59 and an **LSTM** 0.55.
+- **Almost none go unseen:** 346 of the 355 truly unhappy reviews reach a person. Nine are answered automatically.
+- **Saves reading:** 71.1% of feedback is answered automatically, and 97.1% of those replies go to genuinely happy customers.
+- **Explanations:** a **Claude** judge prefers the model's explanation to a templated one 85% to 9%. The judge is a proxy, not human evidence.
+- **Limit:** sarcasm is improved but not solved, because 30% of sarcastic complaints in a held-out synthetic set are still answered automatically.
 
-**Key decisions, and why**
+**Key decisions**
 
-- **The model proposes, rules decide, the language model explains,** because a flag that matters must never depend on a model following instructions, and text planted in a complaint must not be able to change a decision.
-- **Decisions use calibrated probabilities and thresholds tuned against the costliest mistake,** because tuning for recall alone let auto-replied unhappy cases rise from 5 to 12 on the test set. The tuning now also caps that share at 2%.
-- **One model, not an ensemble,** because blending the classical model in scored 0.696 against 0.689 with an interval that includes zero, which does not pay for a second model and a heavier image.
-- **Inputs that leak or mislead are left out:** `Recommended IND` nearly encodes the rating, and age adds nothing measurable and is demographic-adjacent.
-- **Unfamiliar text goes to a person,** because the training data has almost no typos, other languages or sarcasm, and two cheap rules are more dependable than trusting the model there.
-- **Sarcasm is tested on a different language model's output than it was trained on, and the remaining failure rate is reported,** so the improvement is not self-graded.
-- **Weights are stored as per-row int8,** because the 268 MB float32 weights exceed GitHub's file limit and the 60 MB copy needs no CPU-specific quantisation.
+- **The model proposes, rules decide, the language model explains,** so a flag that matters never depends on a model following instructions.
+- **Thresholds are tuned against the costliest mistake,** not just F1. Tuning for recall alone let auto-replied unhappy cases rise from 5 to 12 on the test set.
+- **One model, not an ensemble.** Blending a second model in gained 0.007 macro-F1, with an interval that includes zero.
+- **Unfamiliar text goes to a person,** because the training data has almost no typos, other languages or sarcasm.
 
-**Where to go next:** the [Demo](#demo) shows it running, [Quickstart](#quickstart) runs it locally, and [How it works](#how-it-works) explains the design.
+**Where to go next:** the [Demo](#demo), the [Quickstart](#quickstart), or [How it works](#how-it-works).
 
 ## Demo
 
