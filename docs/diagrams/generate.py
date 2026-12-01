@@ -50,25 +50,6 @@ def icon(name: str, label: str, color: str) -> str:
 BLUE, ORANGE, GREEN, VIOLET, GREY, RED = "#2a78d6", "#eb6834", "#1b8a5a", "#6250d6", "#52514e", "#c0392b"
 
 
-def decision_pipeline() -> None:
-    with Diagram("", filename=str(OUT / "decision_pipeline"), show=False, direction="LR", graph_attr=GRAPH | {"ranksep": "1.0", "nodesep": "0.7", "splines": "spline"},
-                 node_attr=NODE, outformat="png"):
-        feedback = Users("Customer feedback\n(review text)")
-        bert = Custom("Fine-tuned DistilBERT\nint8 weights\nP(low), P(medium), P(high)", icon("bert", "BERT", ORANGE))
-        with Cluster("Deterministic decision layer (decision.py)"):
-            calib = Custom("Temperature\ncalibration", icon("cal", "T", GREEN))
-            thresh = Custom("Thresholds\non probabilities", icon("thr", ">=", GREEN))
-            rules = Custom("Review triggers\n(5 checks)", icon("rules", "!", RED))
-        action = Custom("Action\nauto_reply\nmanual_review\nescalate", icon("act", "GO", GREY))
-        with Cluster("Explanation only (cannot change the decision)"):
-            llm = Bedrock("LLM explainer\nAmazon Bedrock\nNova Lite")
-            val = Custom("Validators\nempty? contradicts?\ninvented numbers?", icon("val", "OK", VIOLET))
-            fb = Custom("Local fallback\nexplanation", icon("fb", "FB", GREY))
-        feedback >> bert >> calib >> thresh >> rules >> action
-        action >> Edge(label="decision (read-only)") >> llm >> val
-        val >> Edge(label="rejected twice", style="dashed") >> fb
-
-
 def aws_architecture() -> None:
     small = {"width": "1.05", "height": "1.8"}   # smaller icons than the library default, for a tighter picture
     with Diagram("", filename=str(OUT / "aws_architecture"), show=False, direction="LR",
@@ -128,7 +109,6 @@ def training_pipeline() -> None:
 
 
 def main() -> None:
-    decision_pipeline()
     aws_architecture()
     release_path()
     training_pipeline()

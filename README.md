@@ -137,70 +137,19 @@ No AWS credentials or **Bedrock** access? Everything still works: the explanatio
 | Observability | Amazon CloudWatch: EMF metrics and four alarms |
 | CI/CD | GitHub Actions with OIDC (no stored AWS keys) and cfn-lint |
 | Testing | pytest and httpx |
-| Diagrams and recordings | Graphviz with the diagrams library, Mermaid, matplotlib, hand-written SVG, asciinema and agg |
+| Diagrams and recordings | Graphviz with the diagrams library, matplotlib, hand-written SVG, asciinema and agg |
 
 ## How it works
-
-![Decision pipeline](docs/images/decision_pipeline.png)
 
 Each piece of feedback goes to a **DistilBERT** model, **fine-tuned** on the reviews, which outputs three probabilities for low, medium and high. Those probabilities are calibrated so that "80%" really means about 80%, and turned into a tier with two **thresholds** tuned on validation data to reach at least 70% **recall** on the truly unhappy customers without letting too many of them slip through to an automatic reply. A few deterministic **review triggers** then decide whether a person must look. Only after all of that does an **LLM** on **Amazon Bedrock** write the explanation.
 
 **What happens on one request.**
 
-```mermaid
-%%{init: {'theme': 'neutral', 'sequence': {'mirrorActors': false, 'messageMargin': 28}}}%%
-sequenceDiagram
-    autonumber
-    actor C as API client
-    participant E as CloudFront + WAF
-    participant A as FastAPI service
-    participant M as DistilBERT
-    participant D as Decision layer
-    participant L as LLM (Amazon Bedrock, Nova Lite)
-
-    C->>E: POST /predict with X-API-Key (HTTPS)
-    E->>A: forward (rate limit per IP applied)
-    A->>A: check API key, validate fields (422 if invalid)
-    A->>M: review text
-    M-->>A: class probabilities
-    A->>D: calibrate, apply thresholds, review triggers
-    D-->>A: tier, action, human_review_required, reasons
-    A->>L: complaint text (sanitised, as data) + the decision (read-only)
-    alt answer valid
-        L-->>A: summary, reason, notes
-    else empty, contradictory, invented numbers or provider down
-        A->>A: retry once, then local fallback explanation
-    end
-    A-->>C: decision + explanation + explanation_source
-    Note over A,L: action and human_review_required are always re-imposed from the decision layer
-```
+![What happens on one request: the client calls CloudFront and WAF, which forward to the FastAPI service; the service checks the key, asks DistilBERT for probabilities, the decision layer for the tier and action, then the LLM for an explanation, falling back locally if the answer is invalid; the action and review flag always come from the decision layer](docs/images/request-flow.svg)
 
 **How the decision and the review rules work.**
 
-```mermaid
-%%{init: {'theme': 'neutral', 'flowchart': {'curve': 'basis', 'nodeSpacing': 26, 'rankSpacing': 34}}}%%
-flowchart LR
-    p["Calibrated probabilities<br/>P(low) P(medium) P(high)"] --> h{"P(high) at or above<br/>t_high = 0.45 ?"}
-    h -- yes --> high["tier: high"]
-    h -- no --> m{"P(high) + P(medium)<br/>at or above t_medium = 0.25 ?"}
-    m -- yes --> med["tier: medium"]
-    m -- no --> low["tier: low"]
-
-    high --> act1(["escalate_immediately<br/>+ human review"])
-    med --> act2(["manual_review"])
-    low --> trig{"Any review trigger?<br/>low confidence, conflicting evidence,<br/>under 4 words,<br/>misspelled or non-English text"}
-    trig -- no --> act3(["auto_reply"])
-    trig -- yes --> act2b(["manual_review"])
-
-    classDef ok fill:#E6F4EA,stroke:#2E7D32,color:#111827
-    classDef warn fill:#FFF4E5,stroke:#B26A00,color:#111827
-    classDef bad fill:#FDECEA,stroke:#C62828,color:#111827
-    classDef chk fill:#F3F4F6,stroke:#6B7280,color:#111827
-    class act3 ok
-    class act2,act2b warn
-    class act1 bad
-    class p,h,m,trig,high,med,low chk
-```
+![How the decision works: P(high) at or above 0.45 gives high and escalates; otherwise P(high)+P(medium) at or above 0.25 gives medium and manual review; otherwise low, which is auto-replied unless a review trigger fires](docs/images/decision-flow.svg)
 
 The temperature, **thresholds** and trigger limits live in [`decision_config.json`](models/decision_config.json) and are produced by [`tune_decision.py`](training/tune_decision.py) from the validation split only. The five **review triggers** are listed in the table below.
 
@@ -422,6 +371,7 @@ python -m evaluation.evaluate_llm --n 45     # live check of the explanation lay
 python -m evaluation.judge_explanations      # LLM-judge proxy on the explanation comparison
 python -m evaluation.load_test --url http://localhost:8000   # latency and throughput
 python docs/diagrams/generate.py             # redraw the architecture diagrams
+python docs/diagrams/flow_diagrams.py        # redraw the request and decision flow diagrams
 python docs/diagrams/plot_results.py         # redraw the charts from results/*.json
 python docs/diagrams/repo_structure.py       # redraw the repository tree
 ```
