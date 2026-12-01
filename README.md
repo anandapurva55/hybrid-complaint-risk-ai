@@ -29,8 +29,6 @@
 3. Fixed **review rules** force a person to look whenever the model is unsure or the text is unusual (very short, heavily misspelled, not English).
 4. A language model on **Amazon Bedrock** (**Nova Lite**) writes the explanation. It can describe the decision but never change it: the action and the review flag are always taken from steps 2 and 3, and if the language model fails, a local fallback explains instead.
 
-**An honest caveat about the data.** No public dataset records which complaints really escalated, so the star rating stands in for how unhappy the customer is (1 to 2 stars is high, 3 is medium, 4 to 5 is low). Every number below therefore measures how well the system recognises dissatisfaction in text, not whether a customer would actually have escalated. [About the data and the label](#about-the-data-and-the-label) explains how to swap in real outcomes.
-
 **Results** (on a held-out test set of 3,397 reviews that was never used for training or tuning)
 
 - **Finds unhappy customers:** 68% of truly unhappy reviews are recognised as high (**recall** 0.68, **precision** 0.64), and **macro-F1** is 0.69 (95% interval 0.67 to 0.71). A classical **TF-IDF** + **Logistic Regression** model scores 0.59 and an **LSTM** 0.55.
