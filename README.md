@@ -22,6 +22,8 @@
 
 **What this project is.** A web service that reads one piece of customer feedback and returns three things: how unhappy the customer is (**low**, **medium** or **high**), what should happen next (reply automatically, send to a person, or escalate), and a short plain-English reason. It runs on **AWS** and is deployed without stored credentials by **GitHub Actions**.
 
+**The data.** The public Women's E-Commerce Clothing Reviews dataset: 23,486 reviews from an online clothing retailer, of which 22,641 have written text. Each row has the review title and text, a 1 to 5 star rating, the customer's age, a yes/no recommendation flag, a count of positive-feedback votes, and the product's division, department and class (Tops, Dresses, Bottoms, Intimate, Jackets). The reviews are mostly English, short (a median of 59 words) and positive, so the unhappy cases are a minority: about 77% fall in the low tier, 12.5% in medium and 10.5% in high. Only the review text feeds the model. The recommendation flag nearly encodes the rating and age is demographic-adjacent, so both are left out. The star rating gives the label (1 to 2 stars high, 3 medium, 4 to 5 low). A further 1,501 LLM-written sarcastic and negated reviews are used for extra training data and a held-out stress test, and are never mixed into the real validation or test splits.
+
 **How it works.**
 
 1. A **DistilBERT** language model, **fine-tuned** with **PyTorch** on about 22,600 real clothing reviews, estimates the probability of each tier.
